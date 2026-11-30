@@ -4,6 +4,8 @@ import math_utilities as mu
 
 
 class Complex:
+    """A complex number, real + imag * i."""
+
     def __init__(self, real, imag):
         self.real = real
         self.imag = imag
@@ -20,7 +22,10 @@ class Complex:
             return f"({self._format(self.real)} - {self._format(-self.imag)}i)"
 
     def _ensure_complex(self, other):
-        """Formats int/float operands as complex numbers to avoid special cases in arithmetic methods."""
+        """Format int/float operands as complex numbers.
+
+        Avoids special cases in the arithmetic methods.
+        """
         if isinstance(other, (int, float)):
             return Complex(other, 0)
         return other
@@ -56,9 +61,8 @@ class Complex:
         conjugate = Complex(other.real, -other.imag)
         # Multiply top and bottom by the conjugate
         numerator = self * conjugate
-        denominator = (
-            other.real**2 + other.imag**2
-        )  # Shortcut: (c+di)(c-di) = c^2 + d^2
+        # Shortcut: (c+di)(c-di) = c^2 + d^2
+        denominator = other.real**2 + other.imag**2
         # Real scalar allows for plain division:
         return Complex(numerator.real / denominator, numerator.imag / denominator)
 
@@ -79,16 +83,17 @@ class Complex:
             elif self.imag < 0:
                 return -mu.pi / 2
             else:
-                return 0
+                return 0.0
         angle = mu.arctan(self.imag / self.real)
-        # As arctan sees only the ratio of imag/real, it can't tell quadrant 2 from 4 or 3 from 1
+        # As arctan sees only the ratio of imag/real, it can't tell quadrant 2 from 4
+        # or 3 from 1
         # Add +/- pi when real < 0 to recover the true quadrant
         if self.real < 0:
             angle += mu.pi if self.imag >= 0 else -mu.pi
         return angle
 
     def exp(self):
-        """Format the complex number as an exponential."""
+        """Compute e raised to this complex number."""
         # Euler: e^(a+bi) = e^a * (cos b + i sin b)
         r = mu.exp(self.real)
         return Complex(r * mu.cos(self.imag), r * mu.sin(self.imag))

@@ -19,41 +19,44 @@ def calculate_filter_coefficients(fc, fs, mode):
         ValueError: If the mode is not 'high' or 'low'.
     """
     if mode == "high":
-        # The bilinear transform squeezes the analog frequency axis, which runs to infinity
-        # into the digital one, which stops at Nyquist (half the sampling rate, and the 
-        # highest frequency such a sampling rate can record). That  compression bends 
-        # every frequency except DC (0), meaning that a filter designed  directly at fc 
-        # would land the real cutoff below it. Prewarping picks the analog frequency that 
-        # the transform will bend onto fc, cancelling the distortion. Inverting the bilinear 
-        # transform, plug in the known digital frequency to find the analog one to design at.
+        # The bilinear transform squeezes the analog frequency axis, which runs to
+        # infinity, into the digital one, which stops at Nyquist (half the sampling
+        # rate, and the highest frequency such a sampling rate can record). That
+        # compression bends every frequency except DC (0), meaning that a filter
+        # designed directly at fc would land the real cutoff below it. Prewarping picks
+        # the analog frequency that the transform will bend onto fc, cancelling the
+        # distortion. Invert the bilinear transform and plug in the known digital
+        # frequency to find the analog one to design at.
         wc = 2 * fs * mu.tan(mu.pi * fc / fs)
-        # Analog poles are placed evenly around a circle of radius wc, in the left half-plane 
-        # to keep the filter stable (prevent runaway growth from a positive exponent). For 
-        # a highpass, the substitution s -> wc^2 / s reflects each lowpass pole through 
-        # the circle, which is division rather than multiplication below. Since the poles 
-        # sit *on* the circle of radius wc, reflection maps the pair onto itself: both 
-        # modes end up with the same a1 and a2 at the same cutoff, and only the numerator 
+        # Analog poles are placed evenly around a circle of radius wc, in the left
+        # half-plane to keep the filter stable (prevent runaway growth from a positive
+        # exponent). For a highpass, the substitution s -> wc^2 / s sends each lowpass
+        # pole p to wc^2 / p, which is division rather than multiplication below. Since
+        # the poles sit *on* the circle of radius wc, that's just p's conjugate - a flip
+        # across the real axis - which maps the pair onto itself: both modes end up
+        # with the same a1 and a2 at the same cutoff, and only the numerator
         # distinguishes them.
         hp0 = wc / Complex(0, mu.pi * 3 / 4).exp()
         hp1 = wc / Complex(0, mu.pi * 5 / 4).exp()
-        # The bilinear transform converts continuous, analog frequencies to discrete, 
-        # digital ones and maps the poles from the stable half of the s-plane to the inside 
-        # of the unit circle, ensuring poles remain stable.
+        # The bilinear transform converts continuous, analog frequencies to discrete,
+        # digital ones and maps the poles from the stable half of the s-plane to the
+        # inside of the unit circle, ensuring poles remain stable.
         dz0 = (1 + hp0 / (2 * fs)) / (1 - hp0 / (2 * fs))
         dz1 = (1 + hp1 / (2 * fs)) / (1 - hp1 / (2 * fs))
-        # Multiply dz0 and dz1, the denominator's roots, back out into a polynomial. A 
-        # quadratic with those roots is (z - dz0)(z - dz1), which expands to 
-        # z^2 - (dz0 + dz1)*z + dz0*dz1. Written in powers of z^-1 that is 1 + a1*z^-1 + a2*z^-2, 
-        # giving the two lines below. dz0 and dz1 are complex conjugates, with a real 
-        # sum and product by construction. The remaining imaginary part is thus a rounding 
-        # error, and discarded.
+        # Multiply dz0 and dz1, the denominator's roots, back out into a polynomial. A
+        # quadratic with those roots is (z - dz0)(z - dz1), which expands to
+        # z^2 - (dz0 + dz1)*z + dz0*dz1. Written in powers of z^-1 that is
+        # 1 + a1*z^-1 + a2*z^-2, giving the two lines below. dz0 and dz1 are complex
+        # conjugates, with a real sum and product by construction. The remaining
+        # imaginary part is thus a rounding error, and discarded.
         a1 = -(dz0 + dz1).real
         a2 = (dz0 * dz1).real
-        # Butterworth zeros sit at the far end of the spectrum from the passband - a 
-        # highpass puts both at DC (z = 1), giving (1 - z^-1)^2, so the middle term flips 
-        # sign: 1, -2, 1. The numerator is then scaled by gain so the passband is exactly 
-        # one, and exits the filter untouched. For a highpass, gain is equal to 4G / (1 - a1 + a2). 
-        # The following is the G that makes that one.
+        # Butterworth zeros sit at the far end of the spectrum from the passband - a
+        # highpass puts both at DC (z = 1), giving (1 - z^-1)^2, so the middle term
+        # flips sign: 1, -2, 1. The numerator is then scaled by gain so the passband is
+        # exactly one, and exits the filter untouched. For a highpass, the gain at
+        # Nyquist (where z^-1 = -1) is equal to 4G / (1 - a1 + a2). The following is the
+        # G that makes that one.
         G = (1 - a1 + a2) / 4
         b0 = G
         b1 = -2 * G
@@ -93,21 +96,24 @@ def apply_filter(signal, b0, b1, b2, a1, a2):
         list: The filtered signal.
     """
     output = []
-    # The filter's response can be expressed as H(z): the distance from the zeros,
-    # Y(z), over the distance from the poles, X(z), where z is a point on the unit
-    # circle. Placed in the complex plane, the point represents a frequency. As the
-    # roots of the numerator are approached, the output decays. As the roots of the
-    # denominator are approached, it grows. The output thus emphasizes and attenuates
-    # the desired frequencies. Y(z) is equal to (b0)(z) + (b1)(z^-1) + (b2)(z^-2), and X(z)
-    # is equal to (a0) + (a1)(z^-1) + (a2)(z^-2). The a and b coefficients are those
-    # of a polynomial whose roots are the poles/zeros - except for b0 and a0. b0 is
-    # the gain, the weight on the current input, and a0 is the weight on the current
-    # output. As such, it's moved to the right to isolate the output, and is already
-    # accounted for by the other coefficients.
+    # The filter's response can be expressed as H(z), the ratio of the output to the
+    # input, or Y(z) over X(z), itself equal to the product of the distances from the
+    # zeros, B(z), over the product of the distances from the poles, A(z), where z is
+    # a point on the unit circle. Placed in the complex plane, the point represents a
+    # frequency. As the roots of the numerator are approached, the output decays. As
+    # the roots of the denominator are approached, it grows. The output thus
+    # emphasizes and attenuates the desired frequencies. B(z) is equal to
+    # (b0) + (b1)(z^-1) + (b2)(z^-2), and A(z) is equal to
+    # (a0) + (a1)(z^-1) + (a2)(z^-2). The a and b coefficients are those of a
+    # polynomial whose roots are the poles/zeros respectively. b0 is the gain, the
+    # weight on the current input, and a0 is the weight on the current output. a0 is
+    # normalized to one, which isolates the output, and is already accounted for by
+    # the other coefficients - so it doesn't appear below.
     for n in range(len(signal)):
         # The first two samples have an incomplete history. Missing inputs and outputs
-        # are treated as zero, causing the filter to ring briefly at the start. Flitflit
-        # solves this by applying the filter in both directions.
+        # are treated as zero, causing the filter to ring briefly at the start.
+        # Filtfilt doesn't remove this - the backward pass rings the same way at the
+        # other end - but running in both directions cancels the phase shift.
         if n == 0:
             output.append(b0 * signal[n])
         elif n == 1:

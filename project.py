@@ -1,7 +1,7 @@
 import signals
 from math_utilities import differentiate, integrate, median
 
-# Physionet MIT-BIH database files
+# PhysioNet MIT-BIH Arrhythmia Database records
 files = [
     "100",
     "101",
@@ -59,8 +59,8 @@ def main():
     if record_name not in files:
         print("Invalid record name.")
         return
-    window_start_sec = input("Sample from: ")
-    window_length_sec = input("Sample for: ")
+    window_start_sec = input("Start second: ")
+    window_length_sec = input("Length in seconds: ")
     try:
         window_start_sec = int(window_start_sec)
         window_length_sec = int(window_length_sec)
@@ -69,26 +69,30 @@ def main():
         return
     if window_start_sec < 0 or window_length_sec < 60:
         print(
-            "Invalid input. Start time must be non-negative and length must be at least 60 seconds."
+            "Invalid input. Start time must be non-negative and length must be at "
+            "least 60 seconds."
         )
         return
     try:
         record, sampling_rate, reference_peaks = load(
             record_name, window_start_sec, window_length_sec
         )
+    except FileNotFoundError:
+        print("Record files not found. Download the database into mitdb/ (see README).")
+        return
     except ValueError as e:
         print(f"Error: {e}")
         return
-    # Clean record, 5hz-15hz bandpass
+    # Clean record, 5-15 Hz bandpass
     cleaned = clean(record, sampling_rate)
     # Detect R-peaks
     detected_peaks = detect(cleaned, sampling_rate)
-    # Compare with annotated beats, returns sensitivity, positive predictive values,
+    # Compare with annotated beats, returns sensitivity, positive predictive value,
     # true and false positives, and false negatives
     sensitivity, ppv, tp, fp, fn = validate(
         detected_peaks, reference_peaks, sampling_rate
     )
-    # Computes heartrate variability
+    # Compute heart rate variability
     hrv = compute_hrv(detected_peaks, sampling_rate)
     print(f"Sensitivity: {sensitivity:.4f}")
     print(f"PPV: {ppv:.4f}")
@@ -102,9 +106,12 @@ def main():
         share = 100 * excluded / total
         print(f"RMSSD: {rmssd:.2f} ms")
         print(f"SDNN: {sdnn:.2f} ms")
-        print(f"Excluded beats: {excluded}/{total} ({share:.2f}%)")
+        print(f"Excluded intervals: {excluded}/{total} ({share:.2f}%)")
         if share > 30:
-            print("Warning: More than 30% of beats were excluded from HRV calculation.")
+            print(
+                "Warning: More than 30% of intervals were excluded from HRV "
+                "calculation."
+            )
 
 
 def load(record_name, window_start_sec, window_length_sec):
@@ -119,9 +126,11 @@ def load(record_name, window_start_sec, window_length_sec):
         tuple: A tuple containing the loaded record, sampling rate, and reference peaks.
 
     Raises:
-        ValueError: If the start time or window length is invalid.
+        ValueError: If the start time or window length is invalid, or no compatible
+            lead is found.
     """
-    # Parse header file for sampling rate, sample count and recording data for each channel
+    # Parse header file for sampling rate, sample count and recording data for each
+    # channel
     with open(f"mitdb/{record_name}.hea", "r") as f:
         lines = [l.strip() for l in f if l.strip()]
     sampling_rate = int(lines[0].split()[2])
@@ -147,10 +156,9 @@ def load(record_name, window_start_sec, window_length_sec):
     with open(f"mitdb/{record_name}.dat", "rb") as f:
         data = f.read()
         data = data[start_index * 3 : end_index * 3]  # Restrict to relevant window
-        for n in range(
-            0, len(data) - 2, 3
-        ):  # Format 212 stores 2 12-bit samples in 3 bytes
-            # Byte 1 and the low-nibble of byte 2 form 1 12-bit sample
+        # Format 212 stores 2 12-bit samples in 3 bytes
+        for n in range(0, len(data) - 2, 3):
+            # Byte 1 and the low nibble of byte 2 form 1 12-bit sample
             c1_sample = ((data[n + 1] & 0x0F) << 8) | data[n]
             # Account for negative values, baseline, and gain
             if c1_sample >= 2048:
@@ -158,7 +166,7 @@ def load(record_name, window_start_sec, window_length_sec):
             c1_sample -= c1_baseline
             c1_sample /= c1_gain
             c1.append(c1_sample)  # Append to relevant channel
-            # Byte 3 and the high-nibble of byte 2 for the second 12-bit sample
+            # Byte 3 and the high nibble of byte 2 form the second 12-bit sample
             c2_sample = ((data[n + 1] & 0xF0) << 4) | data[n + 2]
             # Account for negative values, baseline, and gain
             if c2_sample >= 2048:
@@ -166,23 +174,23 @@ def load(record_name, window_start_sec, window_length_sec):
             c2_sample -= c2_baseline
             c2_sample /= c2_gain
             c2.append(c2_sample)  # Append to relevant channel
-    # Physionet annotations indicative of beats
+    # PhysioNet annotations indicative of beats
     beat_set = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 25, 34, 35, 38]
     reference_peaks = []
     # Read annotations
     with open(f"mitdb/{record_name}.atr", "rb") as f:
         sample = 0
         while True:
-            data = f.read(2)  # Formatted as 1 or more 16 bit (2 byte) samples
+            data = f.read(2)  # Formatted as 1 or more 16-bit (2-byte) words
             if len(data) < 2:
                 break
             combined = (data[1] << 8) | data[0]  # Combine bytes
             ann_type = (combined >> 10) & 0x3F  # Annotation type in high 6 bits
             delta = combined & 0x3FF  # Time since last annotation in low 10 bits
-            # "0" indicates no annotation, continue
+            # "0" marks the end of the file
             if ann_type == 0:
-                continue
-            # "59" indicates SKIP - 10 bits can only store a delta up to 1023 samples, 
+                break
+            # "59" indicates SKIP - 10 bits can only store a delta up to 1023 samples,
             # SKIP is used for anything longer
             if ann_type == 59:
                 data = f.read(4)  # SKIP is a 32-bit signaled interval
@@ -202,7 +210,7 @@ def load(record_name, window_start_sec, window_length_sec):
             if ann_type in (60, 61, 62):
                 continue
             sample += delta
-            if ann_type in beat_set and sample >= start_index and sample <= end_index:
+            if ann_type in beat_set and start_index <= sample < end_index:
                 reference_peaks.append(sample - start_index)
     # Determine and return correct lead, sampling rate, and annotated peaks
     if c1_lead == "MLII":
@@ -219,6 +227,7 @@ def load(record_name, window_start_sec, window_length_sec):
 
 def clean(record, sampling_rate):
     """Clean the signal, attenuating unwanted frequencies.
+
     Args:
         record (list): The signal to clean.
         sampling_rate (float): The sampling rate of the signal.
@@ -226,12 +235,12 @@ def clean(record, sampling_rate):
     Returns:
         list: The cleaned signal.
     """
-    # Find filter coefficients to attenuate frequencies below 5hz
+    # Find filter coefficients to attenuate frequencies below 5 Hz
     hpb0, hpb1, hpb2, hpa1, hpa2 = signals.calculate_filter_coefficients(
         5, sampling_rate, "high"
     )
     high_passed = signals.filtfilt(record, hpb0, hpb1, hpb2, hpa1, hpa2)
-    # Find filter coefficients to attenuate frequencies above 15hz
+    # Find filter coefficients to attenuate frequencies above 15 Hz
     lpb0, lpb1, lpb2, lpa1, lpa2 = signals.calculate_filter_coefficients(
         15, sampling_rate, "low"
     )
@@ -251,65 +260,60 @@ def detect(cleaned, sampling_rate):
     """
 
     def is_local_max(i):
-        """Determines if a point is a local maximum, including the end of a plateau."""
+        """Determine if a point is a local maximum, including the end of a plateau."""
         return integrated[i] >= integrated[i - 1] and integrated[i] > integrated[i + 1]
 
     def locate_r(peak):
-        """Finds peak within cleaned signal since the integrated signal lags."""
+        """Find the peak within the cleaned signal, since the integrated signal lags."""
         start = max(0, peak - integration_window)
         window = cleaned[start : peak + 1]
         best = max(range(len(window)), key=lambda k: abs(window[k]))
         return start + best
 
     def qrs_slope(peak):
-        """Finds highest slope for a given peak."""
+        """Find the highest slope for a given peak."""
         lo = max(0, peak - slope_window)
         hi = min(len(derivative), peak + slope_window)
         return max(abs(v) for v in derivative[lo:hi])
 
     def is_t_wave(peak, prev_peak, prev_slope):
-        """Determines if a peak is a t-wave."""
-        if (
-            prev_peak is None or peak - prev_peak >= t_wave_range
-        ):  # T-waves come within 360ms of an r-peak
+        """Determine if a peak is a T-wave."""
+        # T-waves come within 360ms of an R-peak
+        if prev_peak is None or peak - prev_peak >= t_wave_range:
             return False
-        return (
-            qrs_slope(peak) < 0.5 * prev_slope
-        )  # T-wave if less than half the slope of the last r-peak
+        # T-wave if less than half the slope of the last R-peak
+        return qrs_slope(peak) < 0.5 * prev_slope
 
     def accept(peak, searchback=False):
-        """Appends index to r-peaks, adjusts relevant values."""
+        """Append index to R-peaks, adjust relevant values."""
         nonlocal spki, threshold_i1, last_slope, avg_rr, noise_head, refractory_until
         gain = 0.25 if searchback else 0.125
         spki = gain * integrated[peak] + (1.0 - gain) * spki
         threshold_i1 = npki + 0.25 * (spki - npki)
         r_peaks_i.append(peak)
         last_slope = qrs_slope(peak)
-        refractory_until = (
-            peak + refrac
-        )  # Window during which another r-peak is impossible
+        # Window during which another R-peak is impossible
+        refractory_until = peak + refrac
+        # Determine RR-interval if possible
         if len(r_peaks_i) > 1:
             k = min(8, len(r_peaks_i) - 1)
-            avg_rr = (
-                r_peaks_i[-1] - r_peaks_i[-1 - k]
-            ) / k  # Determine rr-interval if possible
+            avg_rr = (r_peaks_i[-1] - r_peaks_i[-1 - k]) / k
         while noise_head < len(noise_peaks) and noise_peaks[noise_head] <= peak:
             noise_head += 1
 
     def reject(peak):
-        """Appends index to noise peaks, adjusts relevant values."""
+        """Append index to noise peaks, adjust relevant values."""
         nonlocal npki, threshold_i1
         npki = 0.125 * integrated[peak] + 0.875 * npki
         threshold_i1 = npki + 0.25 * (spki - npki)
         noise_peaks.append(peak)
 
     def find_missed():
-        """Searchback function."""
-        threshold_i2 = (
-            0.5 * threshold_i1
-        )  # Original threshold missed a peak, so reduce it
+        """Search back for a missed R-peak."""
+        # Original threshold missed a peak, so reduce it
+        threshold_i2 = 0.5 * threshold_i1
         best = None
-        # Searches noise peaks for possible r-peaks
+        # Searches noise peaks for possible R-peaks
         for j in range(noise_head, len(noise_peaks)):
             p = noise_peaks[j]
             if p <= refractory_until or integrated[p] <= threshold_i2:
@@ -319,7 +323,7 @@ def detect(cleaned, sampling_rate):
         return best
 
     def prominence(p):
-        """Finds amplitude within 50ms of a peak inside the filtered signal."""
+        """Find the amplitude within 50ms of a peak inside the filtered signal."""
         return max(
             abs(v)
             for v in cleaned[max(0, p - prominence_half) : p + prominence_half + 1]
@@ -331,13 +335,14 @@ def detect(cleaned, sampling_rate):
     t_wave_range = int(0.36 * fs)
     slope_window = int(0.075 * fs)
     integration_window = int(0.15 * fs)
+    prominence_half = max(1, int(0.05 * fs))
     learning_end = min(int(2.0 * fs), n_samples)
     if n_samples < 5 or learning_end < 3:
         return []
-    derivative = differentiate(cleaned)  # Five point derivative
+    derivative = differentiate(cleaned)  # Five-point derivative
     squared = [v * v for v in derivative]
     integrated = integrate(squared, integration_window)
-    # Seed SPKI (typical r-peak) and NPKI (typical noise peak)
+    # Seed SPKI (typical R-peak) and NPKI (typical noise peak)
     # Max and mean respectively
     spki = max(integrated[:learning_end])
     npki = sum(integrated[:learning_end]) / learning_end
@@ -358,9 +363,8 @@ def detect(cleaned, sampling_rate):
             and index - r_peaks_i[-1] > 1.66 * avg_rr
             and len(noise_peaks) != searchback_mark
         ):
-            searchback_mark = len(
-                noise_peaks
-            )  # Ensures searchback can't reinitialize without new noise peaks
+            # Ensures searchback can't reinitialize without new noise peaks
+            searchback_mark = len(noise_peaks)
             candidate = find_missed()
             # Accept candidate if found and adjust values accordingly
             if candidate is not None:
@@ -370,7 +374,7 @@ def detect(cleaned, sampling_rate):
             # R-peak impossible during refractory period
             if index < refractory_until:
                 pass
-            # Verify if a peak passes the threshold and is not a t-wave
+            # Verify if a peak passes the threshold and is not a T-wave
             elif integrated[index] > threshold_i1:
                 prev = r_peaks_i[-1] if r_peaks_i else None
                 if is_t_wave(index, prev, last_slope):
@@ -380,32 +384,30 @@ def detect(cleaned, sampling_rate):
             else:
                 reject(index)
         index += 1
-    # Scan learning end with thresholds built
+    # Rescan the learning window, now with thresholds built
     early = []
     prev_peak, prev_slope = None, 0.0
-    limit = (
-        r_peaks_i[0] - refrac if r_peaks_i else learning_end
-    )  # Ensure r-peak can't be detected within refrac of first main r-peak
+    # Ensure an R-peak can't be detected within refrac of the first main R-peak
+    limit = r_peaks_i[0] - refrac if r_peaks_i else learning_end
     i = 1
     while i < min(learning_end, len(integrated) - 1) and i < limit:
         # Check if peak passes threshold
         if is_local_max(i) and integrated[i] > threshold_i1:
-            # Check if peak is a t-wave
+            # Check if peak is a T-wave
             if not is_t_wave(i, prev_peak, prev_slope):
                 early.append(i)
                 prev_peak, prev_slope = i, qrs_slope(i)
                 i += refrac
                 continue
         i += 1
-    r_peaks_i = early + r_peaks_i  # Prepend learning end peaks to main peaks
+    r_peaks_i = early + r_peaks_i  # Prepend learning window peaks to main peaks
     r_peaks = []
     # Find peaks within cleaned signal
     for p in r_peaks_i:
         loc = locate_r(p)
         if not r_peaks or loc - r_peaks[-1] >= refrac:
             r_peaks.append(loc)
-    # Filter p-waves from detected peaks
-    prominence_half = max(1, int(0.05 * fs))
+    # Filter P-waves from detected peaks
     pruned = []
     for p in r_peaks:
         # If two detections are within 300ms, keep that with higher amplitude
@@ -426,13 +428,13 @@ def validate(detected_peaks, reference_peaks, sampling_rate):
         sampling_rate (float): The sampling rate of the signal.
 
     Returns:
-        tuple: A tuple containing the sensitivity, positive predictive value, true positives, false positives, and false negatives.
+        tuple: A tuple containing the sensitivity, positive predictive value, true
+            positives, false positives, and false negatives.
     """
     i = j = 0
     tp = fp = fn = 0
-    tolerance = int(
-        0.15 * sampling_rate
-    )  # Detected peaks must come within 150ms of annotated peaks
+    # Detected peaks must come within 150ms of annotated peaks
+    tolerance = int(0.15 * sampling_rate)
     # Walk through detected and annotated peaks
     while i < len(reference_peaks) and j < len(detected_peaks):
         difference = detected_peaks[j] - reference_peaks[i]
@@ -445,7 +447,7 @@ def validate(detected_peaks, reference_peaks, sampling_rate):
         elif difference < 0:
             fp += 1
             j += 1  # Only increment detected peaks
-        # Difference greater than tolerance indicates a beat when undetected
+        # Difference greater than tolerance indicates a beat went undetected
         else:
             fn += 1
             i += 1  # Only increment annotated peaks
@@ -458,17 +460,17 @@ def validate(detected_peaks, reference_peaks, sampling_rate):
 
 
 def flag(rr, window=2, tolerance=0.20, min_rr=300.0, max_rr=2000.0):
-    """Flag normal beats within all detected beats.
+    """Flag normal intervals within all detected intervals.
 
     Args:
         rr (list): The list of RR intervals.
-        window (int): The window size for local median calculation.
+        window (int): The number of neighbors on each side for the local median.
         tolerance (float): The tolerance for flagging abnormal intervals.
         min_rr (float): The minimum acceptable RR interval.
         max_rr (float): The maximum acceptable RR interval.
 
     Returns:
-        list: A list of boolean values indicating valid beats.
+        list: A list of boolean values indicating valid intervals.
     """
     n = len(rr)
     valid = [True] * n
@@ -476,7 +478,7 @@ def flag(rr, window=2, tolerance=0.20, min_rr=300.0, max_rr=2000.0):
     for i in range(n):
         if rr[i] < min_rr or rr[i] > max_rr:
             valid[i] = False
-    # Reject intervals that deviate from the median by more than 20%
+    # Reject intervals that deviate from the local median by more than 20%
     for i in range(n):
         if not valid[i]:
             continue
@@ -488,9 +490,9 @@ def flag(rr, window=2, tolerance=0.20, min_rr=300.0, max_rr=2000.0):
         local = median(neighbors)
         if local <= 0 or abs(rr[i] - local) > tolerance * local:
             valid[i] = False
-    # Flag invalid peaks
+    # Collect invalid intervals
     flagged = [i for i in range(n) if not valid[i]]
-    # NN interval can't follow invalid beats
+    # An NN interval can't follow an invalid one
     for i in flagged:
         if i + 1 < n:
             valid[i + 1] = False
@@ -505,7 +507,8 @@ def compute_hrv(detected_peaks, sampling_rate):
         sampling_rate (float): The sampling rate of the signal.
 
     Returns:
-        tuple: A tuple containing the RMSSD, SDNN, number of removed intervals, and total number of intervals.
+        tuple: A tuple containing the RMSSD, SDNN, number of removed intervals, and
+            total number of intervals.
         None: If there are not enough detected peaks to compute HRV metrics.
     """
     # Check if beats are sufficient to compute

@@ -72,12 +72,12 @@ def arctan(x):
     # As such, arctan(a/b) + arctan(b/a) must equal pi/2
     if x > 1:
         return pi / 2 - arctan(1 / x)
-    # As arctan(−x) = −arctan(x), negate both sides of the previous identity to account 
-    # for sign change
+    # As arctan(-x) = -arctan(x), negate both sides of the previous identity to
+    # account for sign change
     if x < -1:
         return -pi / 2 - arctan(1 / x)
     # Shift by pi/4 to reduce further
-    # Angle reduction: arctan(a) − arctan(b) = arctan((a−b)/(1+ab))
+    # Angle reduction: arctan(a) - arctan(b) = arctan((a-b)/(1+ab))
     # Arctan(1) = pi/4
     if x > 0.5:
         return pi / 4 + arctan((x - 1) / (x + 1))
@@ -94,7 +94,7 @@ def arctan(x):
 
 
 def arcsin(x):
-    """Compute the angle of which sine is x within (-pi/2, pi/2).
+    """Compute the angle of which sine is x within [-pi/2, pi/2].
 
     Args:
         x (float): The ratio of opposite to hypotenuse.
@@ -114,7 +114,7 @@ def arcsin(x):
 
 
 def arccos(x):
-    """Compute the angle of which cosine is x within (0, pi).
+    """Compute the angle of which cosine is x within [0, pi].
 
     Args:
         x (float): The ratio of adjacent to hypotenuse.
@@ -138,7 +138,7 @@ def exp(x):
     Returns:
         float: The value of e raised to the power of x.
     """
-    # Check for irreducible value
+    # Check for irreducible values - halving infinity never brings it below 0.5
     if x == float("inf"):
         return x
     if x == float("-inf"):
@@ -171,7 +171,7 @@ def differentiate(x):
     n = len(x)
 
     def at(k):
-        """Clamps indexes at edges."""
+        """Clamp indexes at edges."""
         return x[min(max(k, 0), n - 1)]
 
     # Compute rate of change across 5 points with PT-specified weights and normalize
@@ -182,7 +182,9 @@ def differentiate(x):
 
 
 def integrate(squared, width):
-    """Integrate/sum the signal across a window of the specified width. Expects squared input.
+    """Integrate/sum the signal across a window of the specified width.
+
+    Expects squared input.
 
     Args:
         squared (list): The input signal (squared values).
