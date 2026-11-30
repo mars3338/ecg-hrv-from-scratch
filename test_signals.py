@@ -74,7 +74,7 @@ class TestCoefficients(unittest.TestCase):
                 self.assertLess(abs(a1), 1 + a2)
 
 
-class TestFilterBehaviour(unittest.TestCase):
+class TestFilterBehavior(unittest.TestCase):
     def setUp(self):
         self.highpass = signals.calculate_filter_coefficients(5, FS, "high")
         self.lowpass = signals.calculate_filter_coefficients(15, FS, "low")
@@ -82,7 +82,7 @@ class TestFilterBehaviour(unittest.TestCase):
     def test_highpass_removes_dc(self):
         # A constant signal is pure DC - zero frequency. As a highpass filter has
         # both zeros there, the output should be zero. 1e-10 is far looser than the
-        # the measured 1.7e-14, leaving room for the transient at the edges of the
+        # measured 1.7e-14, leaving room for the transient at the edges of the
         # signal to decay differently at other cutoffs.
         constant = [1.0] * 2000
         out = signals.filtfilt(constant, *self.highpass)

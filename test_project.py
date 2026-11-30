@@ -41,7 +41,8 @@ class TestFlag(unittest.TestCase):
 
     def test_propagates_one_step_only(self):
         # An ordinary beat following an ectopic pair should be rejected, as it is not
-        # a normal-to-normal interval. However, the next beat, if valid, should be accepted.
+        # a normal-to-normal interval. However, the next beat, if valid, should be
+        # accepted.
         rr = [800.0] * 5 + [500.0, 1100.0] + [800.0] * 5
         valid = project.flag(rr)
         self.assertFalse(valid[7])
@@ -90,9 +91,9 @@ class TestComputeHrv(unittest.TestCase):
         self.assertEqual(total, 20)
 
     def test_alternating_rhythm_known_rmssd(self):
-        # An alternating rhythm of 800ms and 840ms has a known RMSSD of 40ms. With a mean
-        # of 820ms and every interval 20ms away, the n-1 denominator gives 20.5195670417ms
-        # over 20 intervals for SDNN.
+        # An alternating rhythm of 800ms and 840ms has a known RMSSD of 40ms. With a
+        # mean of 820ms and every interval 20ms away, the n-1 denominator gives
+        # 20.5195670417ms over 20 intervals for SDNN.
         intervals = [800 if i % 2 == 0 else 840 for i in range(20)]
         rmssd, sdnn, excluded, total = project.compute_hrv(peaks_from(intervals), 1000)
         self.assertAlmostEqual(rmssd, 40.0, places=9)
@@ -112,9 +113,9 @@ class TestComputeHrv(unittest.TestCase):
         self.assertLess(rmssd, 1.0)
 
     def test_differences_never_span_a_gap(self):
-        # Correct code forms no difference across a series that steps from one constant
-        # to another over a single ectopic pair. The resulting RMSSD should be near zero,
-        # as all valid differences are zero.
+        # Correct code forms no difference across a series that steps from one
+        # constant to another over a single ectopic pair. The resulting RMSSD should be
+        # near zero, as all valid differences are zero.
         intervals = [800] * 10 + [1500, 400] + [600] * 10
         rmssd, _, _, _ = project.compute_hrv(peaks_from(intervals), 1000)
         self.assertLess(rmssd, 1.0)
@@ -168,7 +169,8 @@ class TestLoad(unittest.TestCase):
         self.assertEqual(len(record), 300 * 360)
 
     def test_selects_mlii_when_channels_are_reversed(self):
-        # Record 114 has reversed channels - this test ensures the code selects the correct one.
+        # Record 114 has reversed channels - this test ensures the code selects the
+        # correct one.
         record, fs, reference = project.load("114", 0, 300)
         peaks = project.detect(project.clean(record, fs), fs)
         sensitivity, ppv, _, _, _ = project.validate(peaks, reference, fs)
@@ -186,7 +188,7 @@ class TestLoad(unittest.TestCase):
         record, fs, reference = project.load("100", 0, 300)
         self.assertEqual(reference, sorted(reference))
         self.assertGreaterEqual(min(reference), 0)
-        self.assertLessEqual(max(reference), len(record))
+        self.assertLess(max(reference), len(record))
 
     def test_window_offset_shifts_reference_peaks(self):
         _, _, first = project.load("100", 0, 60)
@@ -223,8 +225,8 @@ class TestEndToEnd(unittest.TestCase):
         self.assertGreater(ppv, 0.99)
 
     def test_hrv_within_expected_range(self):
-        # The 15-40ms window is wide enough to survive variation between records, but tight
-        # enough to catch gross errors.
+        # The 15-40ms window is wide enough to survive variation between records, but
+        # tight enough to catch gross errors.
         record, fs, _ = project.load("100", 0, 300)
         peaks = project.detect(project.clean(record, fs), fs)
         rmssd, sdnn, excluded, total = project.compute_hrv(peaks, fs)
@@ -251,6 +253,9 @@ class TestEndToEnd(unittest.TestCase):
         _, _, excluded, total = project.compute_hrv(peaks, fs)
         self.assertGreater(excluded / total, 0.30)
 
+
+class TestDetectEdgeCases(unittest.TestCase):
+    # These need no data, so they run even without mitdb/.
     def test_detect_handles_short_input(self):
         self.assertEqual(project.detect([0.0] * 3, 360), [])
 

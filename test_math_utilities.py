@@ -9,8 +9,8 @@ Two tolerances appear throughout:
     on rounding rather than defects.
     delta=1e-14 -- absolute, |a - b| < 1e-14. Used for bulk random comparison,
     wherein a few functions compose and rounding accumulates.
-A double has about 15-16 significant decimal digits, so 1e-15 is roughly one
-unit in the last place for values near 1.
+A double has about 15-16 significant decimal digits, so 1e-15 is a few units
+in the last place for values near 1 (one unit there is about 2.2e-16).
 
 Every random test seeds the generator. Without a seed a failure would be
 unreproducible -- rerunning would draw different numbers and might pass.
@@ -59,7 +59,7 @@ class TestSin(unittest.TestCase):
             self.assertAlmostEqual(mu.sin(x), math.sin(x), delta=1e-14)
 
     def test_range_reduction(self):
-        # Precision degrades as the argument grows. Folding x into [-pi, pi] subtracts
+        # Precision degrades as the argument grows. Folding x into (-pi, pi] subtracts
         # two large numbers and loses significant digits. The looser tolerances below
         # are measured limits to document the cost of that method. The accuracy
         # is recorded where it sits - tightening either bound will result in

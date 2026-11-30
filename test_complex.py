@@ -14,7 +14,7 @@ def to_builtin(z):
 
 
 def assert_close(case, z, expected, delta=1e-12):
-    """Compares a Complex against a built-in complex, part by part.
+    """Compare a Complex against a built-in complex, part by part.
 
     delta=1e-12 is chosen as most callers chain several operations before
     comparing. The looser bound absorbs accumulated rounding error without
@@ -99,7 +99,7 @@ class TestScalarOperands(unittest.TestCase):
         assert_close(self, 2 / Complex(1, 1), complex(1, -1))
 
     def test_reverse_ops_used_by_signals(self):
-        # Test the specifc expressions used in signals.py.
+        # Test the specific expressions used in signals.py.
         z = Complex(0, 1)
         assert_close(self, 5.0 / z, complex(0, -5))
         assert_close(self, 1 - Complex(0.5, 0.5), complex(0.5, -0.5))
@@ -155,7 +155,8 @@ class TestExp(unittest.TestCase):
             assert_close(self, z.exp(), cmath.exp(to_builtin(z)), delta=1e-11)
 
     def test_butterworth_pole_angles(self):
-        # Test the angles signals.py actually evaluates (those for a second-order Butterworth filter).
+        # Test the angles signals.py actually evaluates (those for a second-order
+        # Butterworth filter).
         for angle in (3 * math.pi / 4, 5 * math.pi / 4):
             assert_close(
                 self, Complex(0, angle).exp(), cmath.exp(complex(0, angle)), delta=1e-14
